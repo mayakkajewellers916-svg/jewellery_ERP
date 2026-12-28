@@ -266,7 +266,7 @@ const App: React.FC = () => {
 
             <span
               className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-royal-900 text-gold-400 font-mono text-[11px] font-bold tracking-wide shadow-xs shrink-0"
-              title={`Annual renewal automatically rolls forward every 1 January (${renewalInfo.daysRemaining} days remaining)`}
+              title={`Annual renewal automatically rolls forward every 17 January (${renewalInfo.daysRemaining} days remaining)`}
             >
               Renewal: {renewalInfo.shortDate}
             </span>

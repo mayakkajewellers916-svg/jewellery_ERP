@@ -179,7 +179,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
           <div
             className="text-[10px] text-gold-400 font-mono font-bold text-center mb-2 py-1 px-2 rounded bg-white/10 border border-gold-400/30 tracking-wider"
-            title={`Auto-renews every year on 1 Jan (${renewalInfo.daysRemaining} days left)`}
+            title={`Auto-renews every year on 17 Jan (${renewalInfo.daysRemaining} days left)`}
           >
             Renewal Date: {renewalInfo.shortDate}
           </div>

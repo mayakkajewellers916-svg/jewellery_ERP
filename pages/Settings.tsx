@@ -415,7 +415,7 @@ export const Settings: React.FC = () => {
                       </p>
                     </div>
                     <span className="px-3 py-1 rounded-full bg-white/10 border border-gold-400/30 font-mono text-xs font-bold text-gold-300">
-                      {ren.daysRemaining} days left • Auto-renews 1 Jan yearly
+                      {ren.daysRemaining} days left • Auto-renews 17 Jan yearly
                     </span>
                   </div>
                 );

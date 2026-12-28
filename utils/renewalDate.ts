@@ -1,13 +1,13 @@
 /**
- * Computes the next annual software renewal date anchored to 1 January (1/1).
- * Automatically advances to the following year once 1 January passes:
- * - On 28/12/2026 -> 1/1/27 (01/01/2027)
- * - On 01/01/2027 -> 1/1/27 (01/01/2027)
- * - On 02/01/2027 -> 1/1/28 (01/01/2028)
+ * Computes the next annual software renewal date anchored to 17 January (17/1).
+ * Automatically advances to the following year once 17 January passes:
+ * - On 28/12/2026 -> 17/1/27 (17/01/2027)
+ * - On 17/01/2027 -> 17/1/27 (17/01/2027)
+ * - On 18/01/2027 -> 17/1/28 (17/01/2028)
  * Automatically rolls forward every year without manual edits.
  */
 export const getAnnualRenewalInfo = (
-  anchorDay = 1,
+  anchorDay = 17,
   anchorMonth = 1,
   referenceDate: Date = new Date()
 ) => {
