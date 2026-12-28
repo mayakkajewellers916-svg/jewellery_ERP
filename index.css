@@ -1,0 +1,292 @@
+@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,600&family=Inter:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+:root {
+  --bg-app: #FBF9F4;
+  --bg-surface: #FFFFFF;
+  --bg-card: #F4EFE5;
+  --border-subtle: #E4DAC7;
+  --gold-primary: #D49825;
+  --gold-dark: #B27A14;
+  --gold-light: #FBF0D9;
+  --royal-emerald: #062C24;
+  --charcoal-dark: #06110E;
+  --charcoal-main: #0E1C19;
+  --charcoal-subtle: #1A2D28;
+}
+
+html,
+body {
+  background-color: var(--bg-app);
+  color: var(--charcoal-main);
+  font-family: 'Inter', sans-serif;
+  margin: 0;
+  padding: 0;
+  max-width: 100vw;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Custom Luxury Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #FBF9F4;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #D4BE98;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #D49825;
+}
+
+/* Hide Number Spinners */
+input[type=number]::-webkit-inner-spin-button,
+input[type=number]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type=number] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+/* Metallic Gold Text Gradient */
+.gold-gradient-text {
+  background: linear-gradient(135deg, #F0BA43 0%, #D49825 48%, #9B670C 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* Imperial Emerald Sidebar Surface */
+.sidebar-royal-gradient {
+  background: linear-gradient(180deg, #0B3F34 0%, #062C24 55%, #031B16 100%);
+  color: #FFFFFF;
+}
+
+/* Crisp Luminous Gold on Dark Emerald Surfaces */
+.bg-royal-900,
+.bg-royal-800 {
+  color: #FFFFFF;
+}
+.bg-royal-900 .text-gold-400,
+.bg-royal-800 .text-gold-400,
+.sidebar-royal-gradient .text-gold-400 {
+  color: #F0BA43 !important;
+}
+.bg-royal-900 .text-gold-500,
+.bg-royal-800 .text-gold-500,
+.sidebar-royal-gradient .text-gold-500 {
+  color: #F0BA43 !important;
+}
+
+/* Metallic Gold Button Gradient */
+.btn-gold-gradient {
+  background: linear-gradient(135deg, #DDA12E 0%, #B27A14 100%);
+  color: #FFFFFF;
+  transition: all 0.2s ease-in-out;
+  box-shadow: 0 4px 14px 0 rgba(178, 122, 20, 0.30);
+}
+
+.btn-gold-gradient:hover {
+  background: linear-gradient(135deg, #C78D1F 0%, #94630C 100%);
+  box-shadow: 0 6px 20px 0 rgba(178, 122, 20, 0.42);
+  transform: translateY(-1px);
+}
+
+/* Glassmorphism Card Utility */
+.glass-card {
+  background: rgba(255, 255, 255, 0.90);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(228, 218, 199, 0.90);
+  box-shadow: 0 10px 30px -5px rgba(6, 44, 36, 0.06);
+}
+
+.hover-lift {
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.hover-lift:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 24px -6px rgba(6, 44, 36, 0.10);
+}
+
+/* Dark Mode Theme Overrides (Obsidian Emerald & Sovereign Gold) */
+html.dark {
+  --bg-app: #06110E;
+  --bg-surface: #0B1B17;
+  --bg-card: #112721;
+  --border-subtle: #1D3D34;
+  --charcoal-main: #F6F0E4;
+}
+
+html.dark body {
+  background-color: #06110E;
+  color: #F6F0E4;
+}
+
+html.dark .bg-app-bg {
+  background-color: #06110E !important;
+}
+
+html.dark .bg-white,
+html.dark .bg-\[\#FDFBF7\],
+html.dark .bg-gray-50,
+html.dark .bg-gray-50\/50 {
+  background-color: #0B1B17 !important;
+  color: #F6F0E4;
+}
+
+html.dark .bg-gray-100,
+html.dark .bg-app-card\/60 {
+  background-color: #112721 !important;
+}
+
+html.dark .border-gray-200,
+html.dark .border-gray-300,
+html.dark .border-gray-100,
+html.dark .border-app-border {
+  border-color: #1F4138 !important;
+}
+
+html.dark .text-charcoal-900,
+html.dark .text-charcoal-800,
+html.dark .text-charcoal-700,
+html.dark .text-\[\#2D2A26\],
+html.dark .text-gray-700,
+html.dark .text-gray-600 {
+  color: #F4ECE0 !important;
+}
+
+html.dark .text-charcoal-500,
+html.dark .text-gray-500,
+html.dark .text-gray-400 {
+  color: #9BB5AD !important;
+}
+
+html.dark .text-royal-900,
+html.dark .text-royal-800,
+html.dark .text-royal-700,
+html.dark .text-royal-600 {
+  color: #F0BA43 !important;
+}
+
+html.dark .bg-royal-50,
+html.dark .bg-royal-100,
+html.dark .bg-royal-50\/70 {
+  background-color: #102C25 !important;
+  color: #F4ECE0 !important;
+}
+
+html.dark .bg-gold-50,
+html.dark .bg-gold-100,
+html.dark .bg-gold-50\/50,
+html.dark .bg-gold-50\/60,
+html.dark .bg-gold-50\/70,
+html.dark .bg-gold-50\/80 {
+  background-color: #231D11 !important;
+  color: #F4ECE0 !important;
+}
+
+html.dark .text-gold-700,
+html.dark .text-gold-800,
+html.dark .text-gold-900 {
+  color: #F0BA43 !important;
+}
+
+html.dark input,
+html.dark select,
+html.dark textarea {
+  background-color: #112721 !important;
+  color: #F6F0E4 !important;
+  border-color: #23493E !important;
+}
+
+html.dark header {
+  background: linear-gradient(90deg, #06211B 0%, #0A3027 100%) !important;
+  border-color: rgba(212, 152, 37, 0.30) !important;
+}
+
+html.dark table thead {
+  background-color: #0D251F !important;
+  color: #F3CD74 !important;
+}
+
+html.dark table tbody tr:hover {
+  background-color: rgba(212, 152, 37, 0.08) !important;
+}
+
+/* Preserve Crisp Pure White Paper for Printable Invoices even in Dark Mode */
+html.dark .print-paper-preserve,
+html.dark .print-paper-preserve *,
+html.dark .purchase-bill-box {
+  color: #000000 !important;
+}
+
+html.dark .print-paper-preserve,
+html.dark .print-paper-preserve .bg-white,
+html.dark .purchase-bill-box {
+  background-color: #ffffff !important;
+}
+
+html.dark .print-paper-preserve .print-invert-bar,
+html.dark .print-paper-preserve .print-invert-bar *,
+.print-paper-preserve .print-invert-bar,
+.print-paper-preserve .print-invert-bar * {
+  background-color: #062C24 !important;
+  color: #ffffff !important;
+}
+
+/* Mobile / Tablet Ergonomics */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not(.text-3xl):not(.text-4xl),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+  .overflow-x-auto,
+  .overflow-auto {
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+/* Print Rules */
+@media print {
+  html,
+  html.dark,
+  body,
+  html.dark body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  .print-hidden {
+    display: none !important;
+  }
+  .print-block {
+    display: block !important;
+  }
+  .a5-bill-sheet {
+    width: 100% !important;
+    max-width: 140mm !important;
+    margin: 0 auto !important;
+    box-shadow: none !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+}
+
+@media screen {
+  .print-block {
+    display: none !important;
+  }
+}

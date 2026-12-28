@@ -1,4 +1,4 @@
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.3';
+import { createClient } from '@supabase/supabase-js';
 
 // Safe access to environment variables to prevent ReferenceErrors
 const getEnv = (key: string) => {

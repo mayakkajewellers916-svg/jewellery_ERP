@@ -26,6 +26,8 @@ import {
 import { Button, Input, Select, Card, toast } from '../components/UIComponents';
 import { InventoryItem, StockStatus } from '../types';
 import { exportToExcel } from '../components/exportUtils';
+import { useAppSettings } from '../utils/appSettings';
+import { usePermissions } from '../utils/permissions';
 import { 
   getInventoryItems, 
   createInventoryItem, 
@@ -34,6 +36,8 @@ import {
 } from '../db';
 
 export const Inventory: React.FC = () => {
+  const { settings } = useAppSettings();
+  const { canEditStock, canExportData } = usePermissions();
   // --- STATE ---
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -300,7 +304,7 @@ export const Inventory: React.FC = () => {
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [isSummaryModalOpen, setIsSummaryModalOpen] = useState(false);
 
-  const CATEGORY_LIST = [
+  const CATEGORY_LIST = settings.categories && settings.categories.length > 0 ? settings.categories : [
     'Ring',
     'Bangle',
     'Chain',
@@ -317,6 +321,8 @@ export const Inventory: React.FC = () => {
     'Baali',
     'Earring',
     'Pendent',
+    'Nose Pin',
+    'Silver Article',
   ];
 
   // --- DERIVED STATE & METRICS ---  // 1. Calculate per-category breakdown metrics across ALL items
@@ -386,7 +392,7 @@ export const Inventory: React.FC = () => {
       {/* 1. HEADER & TOOLBAR */}
       <div className="bg-white border-b border-gray-200 px-8 py-4 flex flex-wrap justify-between items-center gap-4 shadow-sm z-10">
          <div className="flex items-center gap-4">
-             <div className="w-10 h-10 rounded-full bg-charcoal-900 text-gold-500 flex items-center justify-center shadow-md">
+             <div className="w-10 h-10 rounded-xl bg-royal-900 text-gold-400 flex items-center justify-center shadow-md">
                  <Package size={20} />
              </div>
              <div>
@@ -752,24 +758,7 @@ export const Inventory: React.FC = () => {
                                     label="Category" 
                                     value={formData.category}
                                     onChange={e => handleInputChange('category', e.target.value)}
-                                    options={[
-                                        {value: 'Ring', label: 'Ring'},
-                                        {value: 'Bangle', label: 'Bangle'},
-                                        {value: 'Chain', label: 'Chain'},
-                                        {value: 'Haar', label: 'Haar'},
-                                        {value: 'Laccha', label: 'Laccha'},
-                                        {value: 'Choker', label: 'Choker'},
-                                        {value: 'Japka', label: 'Japka'},
-                                        {value: 'Mangtila', label: 'Mangtila'},
-                                        {value: 'Motol', label: 'Motol'},
-                                        {value: 'Necklace', label: 'Necklace'},
-                                        {value: 'Tops', label: 'Tops'},
-                                        {value: 'Bracelet', label: 'Bracelet'},
-                                        {value: 'Kada', label: 'Kada'},
-                                        {value: 'Baali', label: 'Baali'},
-                                        {value: 'Earring', label: 'Earring'},
-                                        {value: 'Pendent', label: 'Pendent'},
-                                    ]}
+                                    options={CATEGORY_LIST.map(c => ({ value: c, label: c }))}
                                 />
                                 <Input 
                                     label="Stone Type" 
@@ -796,9 +785,12 @@ export const Inventory: React.FC = () => {
                                      value={formData.net_weight || formData.weight || formData.gross_weight || ''}
                                      onChange={e => {
                                          const val = parseFloat(e.target.value) || 0;
-                                         handleInputChange('net_weight', val);
-                                         handleInputChange('gross_weight', val);
-                                         handleInputChange('weight', val);
+                                         setFormData(prev => ({
+                                             ...prev,
+                                             net_weight: val,
+                                             gross_weight: val,
+                                             weight: val
+                                         }));
                                      }}
                                  />
                              </div>

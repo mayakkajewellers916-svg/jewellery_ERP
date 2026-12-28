@@ -1,499 +1,809 @@
-
 'use client';
 
-import React, { useState, useMemo } from 'react';
-import { 
-  Search, 
-  Plus, 
-  Edit2, 
-  Trash2, 
-  Shield, 
-  CheckCircle2, 
-  XCircle, 
-  Lock, 
-  Smartphone, 
-  Mail, 
-  FileText, 
-  Package, 
-  ShieldAlert, 
+import React, { useState, useEffect, useMemo } from 'react';
+import {
   UserCog,
-  User,
-  Fingerprint
+  Plus,
+  Edit2,
+  Trash2,
+  Shield,
+  ShieldCheck,
+  ShieldAlert,
+  Lock,
+  Unlock,
+  KeyRound,
+  Phone,
+  Search,
+  RefreshCw,
+  X,
+  Save,
+  CheckCircle2,
+  UserCheck
 } from 'lucide-react';
 import { Button, Input, Select, Card, toast } from '../components/UIComponents';
+import { supabase } from '../supabaseClient';
+import {
+  saveUserPermissionBackup,
+  getUserPermissionBackup,
+  refreshSessionFromDB
+} from '../utils/permissions';
 
-// --- TYPES ---
-
-type UserRole = 'Admin' | 'Staff' | 'Read-Only';
-
-interface UserPermissions {
-  editBills: boolean;
-  editStock: boolean;
-  authorizeNonGst: boolean;
-}
-
-interface User {
-  id: string;
-  username: string; // Email
-  staffCode: string;
-  phone: string;
-  role: UserRole;
-  permissions: UserPermissions;
-  is2FAEnabled: boolean;
-}
-
-// --- MOCK DATA ---
-
-const MOCK_USERS: User[] = [
-  {
-    id: '1',
-    username: 'manager@maison.com',
-    staffCode: 'STF-001',
-    phone: '9876543210',
-    role: 'Admin',
-    permissions: { editBills: true, editStock: true, authorizeNonGst: true },
-    is2FAEnabled: true
-  },
-  {
-    id: '2',
-    username: 'sales.counters@maison.com',
-    staffCode: 'STF-005',
-    phone: '9988776655',
-    role: 'Staff',
-    permissions: { editBills: true, editStock: false, authorizeNonGst: false },
-    is2FAEnabled: false
-  },
-  {
-    id: '3',
-    username: 'audit.external@maison.com',
-    staffCode: 'AUD-001',
-    phone: '8877665544',
-    role: 'Read-Only',
-    permissions: { editBills: false, editStock: false, authorizeNonGst: false },
-    is2FAEnabled: true
-  }
+export const ALL_ERP_MODULES = [
+  { id: 'sales-bill', label: 'Sales Bill (POS)' },
+  { id: 'all-sales', label: 'All Sales' },
+  { id: 'layaway', label: 'Layaway' },
+  { id: 'advance', label: 'Order Booking' },
+  { id: 'urd', label: 'URD (Old Gold)' },
+  { id: 'inventory', label: 'Inventory & Barcodes' },
+  { id: 'customers', label: 'Customers' },
+  { id: 'parties', label: 'Parties / Suppliers' },
+  { id: 'girvi', label: 'Girvi (Gold Loan)' },
+  { id: 'deposits', label: 'Customer Savings' },
+  { id: 'balance-sheet', label: 'Balance Sheet & Day Book' },
+  { id: 'auditor', label: 'Auditor Export' },
+  { id: 'settings', label: 'Settings' },
+  { id: 'users', label: 'User Management' }
 ];
 
-// --- COMPONENTS ---
+interface UserRecord {
+  id: string;
+  username: string;
+  password_hash: string;
+  role: 'admin' | 'staff' | 'read-only';
+  staff_code?: string;
+  phone?: string;
+  can_edit_bills: boolean;
+  can_edit_stock: boolean;
+  can_authorize_nongst: boolean;
+  can_export_data?: boolean;
+  allowed_modules?: string | null;
+  is_2fa_enabled?: boolean;
+  created_at?: string;
+}
 
-const RoleBadge: React.FC<{ role: UserRole }> = ({ role }) => {
-  const styles = {
-    'Admin': 'bg-gold-100 text-gold-700 border-gold-200',
-    'Staff': 'bg-charcoal-100 text-charcoal-700 border-charcoal-200',
-    'Read-Only': 'bg-gray-100 text-gray-500 border-gray-200'
-  };
-  return (
-    <span className={`px-2 py-0.5 rounded text-[10px] uppercase font-bold tracking-wider border ${styles[role]}`}>
-      {role}
-    </span>
-  );
+const parseAllowedModules = (raw?: string | null, role?: string, username?: string): string[] => {
+  if (role === 'admin') return ALL_ERP_MODULES.map(m => m.id);
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    } catch {}
+  }
+  if (username) {
+    const backup = getUserPermissionBackup(username);
+    if (backup && Array.isArray(backup.allowed_modules) && backup.allowed_modules.length > 0) {
+      return backup.allowed_modules;
+    }
+  }
+  if (role === 'read-only') return ['all-sales', 'inventory', 'customers'];
+  return ['sales-bill', 'advance'];
 };
 
-const PermissionIcon: React.FC<{ active: boolean; icon: React.ReactNode; label: string }> = ({ active, icon, label }) => (
-  <div title={label} className={`p-1.5 rounded-full flex items-center justify-center ${active ? 'bg-gold-50 text-gold-600' : 'bg-gray-50 text-gray-300'}`}>
-    {icon}
-  </div>
-);
+const initialUserForm = {
+  username: '',
+  password_hash: '',
+  role: 'staff' as 'admin' | 'staff' | 'read-only',
+  staff_code: '',
+  phone: '',
+  can_edit_bills: false,
+  can_edit_stock: false,
+  can_authorize_nongst: false,
+  can_export_data: false,
+  allowed_modules: ['sales-bill'] as string[],
+  is_2fa_enabled: false
+};
 
 export const Users: React.FC = () => {
-  // --- STATE ---
-  const [users, setUsers] = useState<User[]>(MOCK_USERS);
+  const [users, setUsers] = useState<UserRecord[]>([]);
+  const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingUser, setEditingUser] = useState<User | null>(null);
+  const [editingUser, setEditingUser] = useState<UserRecord | null>(null);
+  const [formData, setFormData] = useState(initialUserForm);
+  const [saving, setSaving] = useState(false);
 
-  // Form State
-  const initialForm = {
-    username: '',
-    password: '', // In real app, handle separately
-    staffCode: '',
-    phone: '',
-    role: 'Staff' as UserRole,
-    editBills: false,
-    editStock: false,
-    authorizeNonGst: false,
-    is2FAEnabled: false
+  const fetchUsers = async () => {
+    setLoading(true);
+    try {
+      const { data, error } = await supabase
+        .from('users')
+        .select('*')
+        .order('created_at', { ascending: true });
+
+      if (error) throw error;
+      setUsers((data || []) as UserRecord[]);
+    } catch (error: any) {
+      console.error('Error fetching users:', error);
+      toast({
+        title: 'Error Loading Users',
+        description: error.message || 'Unable to load user directory from database.',
+        variant: 'destructive'
+      });
+    } finally {
+      setLoading(false);
+    }
   };
-  const [formData, setFormData] = useState(initialForm);
 
-  // --- LOGIC ---
+  useEffect(() => {
+    fetchUsers();
+  }, []);
 
   const filteredUsers = useMemo(() => {
-    const term = searchTerm.toLowerCase();
-    return users.filter(u => 
-      u.username.toLowerCase().includes(term) || 
-      u.staffCode.toLowerCase().includes(term) ||
-      u.phone.includes(term)
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return users;
+    return users.filter(
+      u =>
+        (u.username || '').toLowerCase().includes(q) ||
+        (u.staff_code || '').toLowerCase().includes(q) ||
+        (u.role || '').toLowerCase().includes(q) ||
+        (u.phone || '').toLowerCase().includes(q)
     );
   }, [users, searchTerm]);
 
-  // --- HANDLERS ---
+  const stats = useMemo(() => {
+    const total = users.length;
+    const admins = users.filter(u => u.role === 'admin').length;
+    const staff = users.filter(u => u.role === 'staff').length;
+    const twoFa = users.filter(u => u.is_2fa_enabled).length;
+    return { total, admins, staff, twoFa };
+  }, [users]);
 
-  const handleEdit = (user: User) => {
+  const handleOpenCreate = () => {
+    setEditingUser(null);
+    const nextCode = `STF${String(users.length + 1).padStart(2, '0')}`;
+    setFormData({ ...initialUserForm, staff_code: nextCode });
+    setIsModalOpen(true);
+  };
+
+  const handleOpenEdit = (user: UserRecord) => {
     setEditingUser(user);
+    const backup = getUserPermissionBackup(user.username);
+    const isAdmin = user.role === 'admin';
+    const isReadOnly = user.role === 'read-only';
     setFormData({
-      username: user.username,
-      password: '',
-      staffCode: user.staffCode,
-      phone: user.phone,
-      role: user.role,
-      editBills: user.permissions.editBills,
-      editStock: user.permissions.editStock,
-      authorizeNonGst: user.permissions.authorizeNonGst,
-      is2FAEnabled: user.is2FAEnabled
+      username: user.username || '',
+      password_hash: user.password_hash || '',
+      role: user.role || 'staff',
+      staff_code: user.staff_code || '',
+      phone: user.phone || '',
+      can_edit_bills: isAdmin ? true : isReadOnly ? false : !!(user.can_edit_bills ?? backup?.can_edit_bills),
+      can_edit_stock: isAdmin ? true : isReadOnly ? false : !!(user.can_edit_stock ?? backup?.can_edit_stock),
+      can_authorize_nongst: isAdmin ? true : isReadOnly ? false : !!(user.can_authorize_nongst ?? backup?.can_authorize_nongst),
+      can_export_data: isAdmin
+        ? true
+        : isReadOnly
+        ? false
+        : user.can_export_data !== undefined && user.can_export_data !== null
+        ? Boolean(user.can_export_data)
+        : Boolean(backup?.can_export_data ?? false),
+      allowed_modules: parseAllowedModules(user.allowed_modules, user.role, user.username),
+      is_2fa_enabled: !!user.is_2fa_enabled
     });
     setIsModalOpen(true);
   };
 
-  const handleOpenAdd = () => {
-    setEditingUser(null);
-    setFormData(initialForm);
-    setIsModalOpen(true);
+  const handleRoleChange = (role: 'admin' | 'staff' | 'read-only') => {
+    if (role === 'admin') {
+      setFormData(prev => ({
+        ...prev,
+        role,
+        can_edit_bills: true,
+        can_edit_stock: true,
+        can_authorize_nongst: true,
+        can_export_data: true,
+        allowed_modules: ALL_ERP_MODULES.map(m => m.id)
+      }));
+    } else if (role === 'read-only') {
+      setFormData(prev => ({
+        ...prev,
+        role,
+        can_edit_bills: false,
+        can_edit_stock: false,
+        can_authorize_nongst: false,
+        can_export_data: false,
+        allowed_modules: ['all-sales', 'inventory', 'customers']
+      }));
+    } else {
+      setFormData(prev => ({
+        ...prev,
+        role,
+        allowed_modules: prev.allowed_modules.length > 0 ? prev.allowed_modules.filter(m => m !== 'users') : ['sales-bill']
+      }));
+    }
   };
 
-  const handleSave = () => {
-    if (!formData.username || !formData.staffCode) {
-      toast({ title: 'Validation Error', description: 'Username and Staff Code are required.', variant: 'destructive' });
+  const toggleModulePermission = (modId: string) => {
+    setFormData(prev => {
+      const exists = prev.allowed_modules.includes(modId);
+      const next = exists ? prev.allowed_modules.filter(m => m !== modId) : [...prev.allowed_modules, modId];
+      return { ...prev, allowed_modules: next.length > 0 ? next : ['sales-bill'] };
+    });
+  };
+
+  const handleSave = async () => {
+    const cleanUsername = formData.username.trim().toLowerCase();
+    const cleanPassword = formData.password_hash.trim();
+
+    if (!cleanUsername || !cleanPassword) {
+      toast({
+        title: 'Validation Error',
+        description: 'Username and Password are required.',
+        variant: 'destructive'
+      });
       return;
     }
 
-    const newUser: User = {
-      id: editingUser ? editingUser.id : Date.now().toString(),
-      username: formData.username,
-      staffCode: formData.staffCode,
-      phone: formData.phone,
-      role: formData.role,
-      permissions: {
-        editBills: formData.editBills,
-        editStock: formData.editStock,
-        authorizeNonGst: formData.authorizeNonGst
-      },
-      is2FAEnabled: formData.is2FAEnabled
-    };
+    setSaving(true);
+    try {
+      const effectiveModules =
+        formData.role === 'admin'
+          ? ALL_ERP_MODULES.map(m => m.id)
+          : formData.allowed_modules.filter(m => m !== 'users');
 
-    if (editingUser) {
-      setUsers(users.map(u => u.id === editingUser.id ? newUser : u));
-      toast({ title: 'User Updated', description: `Permissions updated for ${newUser.staffCode}` });
-    } else {
-      setUsers([...users, newUser]);
-      toast({ title: 'User Created', description: `New ${newUser.role} added.` });
+      const isAdmin = formData.role === 'admin';
+      const isReadOnly = formData.role === 'read-only';
+
+      const payload: any = {
+        username: cleanUsername,
+        password_hash: cleanPassword,
+        role: formData.role,
+        staff_code: formData.staff_code.trim().toUpperCase() || null,
+        phone: formData.phone.trim() || null,
+        can_edit_bills: isAdmin ? true : isReadOnly ? false : formData.can_edit_bills,
+        can_edit_stock: isAdmin ? true : isReadOnly ? false : formData.can_edit_stock,
+        can_authorize_nongst: isAdmin ? true : isReadOnly ? false : formData.can_authorize_nongst,
+        can_export_data: isAdmin ? true : isReadOnly ? false : formData.can_export_data,
+        allowed_modules: JSON.stringify(effectiveModules),
+        is_2fa_enabled: formData.is_2fa_enabled
+      };
+
+      // Always store permission backup so restrictions work even if legacy DB lacks allowed_modules column
+      saveUserPermissionBackup(cleanUsername, {
+        role: formData.role,
+        allowed_modules: effectiveModules,
+        can_edit_bills: payload.can_edit_bills,
+        can_edit_stock: payload.can_edit_stock,
+        can_authorize_nongst: payload.can_authorize_nongst,
+        can_export_data: payload.can_export_data
+      });
+
+      const attemptSave = async (dataToWrite: any) => {
+        if (editingUser) {
+          return await supabase.from('users').update(dataToWrite).eq('id', editingUser.id);
+        }
+        const newId = `usr-${Date.now().toString(36)}`;
+        return await supabase.from('users').insert([{ id: newId, ...dataToWrite }]);
+      };
+
+      let { error } = await attemptSave(payload);
+      // Graceful fallback if allowed_modules / can_export_data columns aren't migrated yet
+      if (error && (error.message?.includes('allowed_modules') || error.message?.includes('can_export_data'))) {
+        const { allowed_modules: _am, can_export_data: _ce, ...legacyPayload } = payload;
+        const retry = await attemptSave(legacyPayload);
+        error = retry.error;
+      }
+      if (error) throw error;
+
+      await refreshSessionFromDB();
+
+      toast({
+        title: editingUser ? 'Account Updated' : 'Account Created',
+        description: `User "${cleanUsername}" (${formData.role}) saved with ${effectiveModules.length} module(s).`
+      });
+
+      setIsModalOpen(false);
+      fetchUsers();
+    } catch (error: any) {
+      console.error('Error saving user:', error);
+      toast({
+        title: 'Save Failed',
+        description: error.message || 'Could not save user account.',
+        variant: 'destructive'
+      });
+    } finally {
+      setSaving(false);
     }
-    setIsModalOpen(false);
   };
 
-  const handleDelete = (id: string) => {
-    if (confirm('Are you sure you want to revoke access for this user?')) {
-      setUsers(users.filter(u => u.id !== id));
-      toast({ title: 'Access Revoked', description: 'User removed from system.' });
+  const handleDelete = async (user: UserRecord) => {
+    if (user.id === 'admin-001' || user.username === 'mayakka') {
+      toast({
+        title: 'Protected Account',
+        description: 'The primary Mayakka Jewellers administrator account cannot be deleted.',
+        variant: 'destructive'
+      });
+      return;
+    }
+
+    if (!window.confirm(`Delete user "${user.username}"? They will no longer be able to sign in.`)) return;
+
+    try {
+      const { error } = await supabase.from('users').delete().eq('id', user.id);
+      if (error) throw error;
+      toast({ title: 'Account Removed', description: `User "${user.username}" has been deleted.` });
+      fetchUsers();
+    } catch (error: any) {
+      console.error('Error deleting user:', error);
+      toast({
+        title: 'Delete Failed',
+        description: error.message || 'Unable to delete user.',
+        variant: 'destructive'
+      });
+    }
+  };
+
+  const handleToggle2FA = async (user: UserRecord) => {
+    const nextState = !user.is_2fa_enabled;
+    try {
+      const { error } = await supabase
+        .from('users')
+        .update({ is_2fa_enabled: nextState })
+        .eq('id', user.id);
+      if (error) throw error;
+      setUsers(prev => prev.map(u => (u.id === user.id ? { ...u, is_2fa_enabled: nextState } : u)));
+    } catch (error: any) {
+      toast({ title: 'Update Failed', description: error.message, variant: 'destructive' });
     }
   };
 
   return (
-    <div className="h-full flex flex-col bg-[#FDFBF7] text-[#2D2A26] font-sans relative">
-      
-      {/* 1. HEADER & COMMAND BAR */}
-      <div className="bg-white border-b border-gray-200 px-8 py-6 flex justify-between items-center shadow-sm">
-         <div className="flex items-center gap-4">
-             <div className="w-10 h-10 rounded-full bg-charcoal-900 text-gold-500 flex items-center justify-center shadow-md">
-                 <UserCog size={20} />
-             </div>
-             <div>
-                 <h2 className="text-xl font-bold text-charcoal-900 tracking-tight leading-none">Security & Access</h2>
-                 <p className="text-xs text-gray-500 font-medium mt-1">
-                    Manage Staff Permissions & Roles
-                 </p>
-             </div>
-         </div>
+    <div className="min-h-full lg:h-full flex flex-col bg-app-bg lg:overflow-hidden font-sans">
+      {/* 1. HEADER */}
+      <div className="bg-white border-b border-gray-200 px-4 lg:px-8 py-4 flex flex-wrap justify-between items-center gap-4 shadow-sm shrink-0">
+        <div className="flex items-center gap-3.5">
+          <div className="w-10 h-10 rounded-full bg-royal-900 text-gold-500 flex items-center justify-center shadow-md shrink-0">
+            <UserCog size={20} />
+          </div>
+          <div>
+            <h2 className="text-lg sm:text-xl font-bold text-charcoal-900 tracking-tight leading-none">
+              User Management &amp; Role Restrictions
+            </h2>
+            <p className="text-xs text-gray-500 font-medium mt-1">
+              Mayakka Jewellers • Admin, Staff &amp; Read-Only Accounts and Module Permissions
+            </p>
+          </div>
+        </div>
 
-         <div className="flex items-center gap-4">
-            <div className="relative w-80">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gold-500" size={16} />
-                <input 
-                   type="text"
-                   placeholder="Search by name, email, or staff code..."
-                   className="w-full pl-9 pr-4 py-2 bg-gray-50 border border-gray-200 rounded-md text-charcoal-900 placeholder-gray-400 focus:outline-none focus:border-gold-500 focus:ring-1 focus:ring-gold-500 shadow-sm transition-all text-sm"
-                   value={searchTerm}
-                   onChange={e => setSearchTerm(e.target.value)}
-                />
-            </div>
-            <Button onClick={handleOpenAdd} className="bg-gradient-to-r from-gold-500 to-gold-600 shadow-lg hover:shadow-gold-500/20 gap-2 px-6">
-                <Plus size={18} /> Add Authorized User
-            </Button>
-         </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button onClick={handleOpenCreate} className="btn-gold-gradient shadow-md text-xs px-4 py-2.5">
+            <Plus size={16} /> Add Staff / Admin
+          </Button>
+        </div>
       </div>
 
-      {/* 2. USER GRID */}
-      <div className="flex-1 overflow-auto p-8">
-         <div className="bg-white border border-gray-200 rounded-lg shadow-sm overflow-hidden min-h-[500px] flex flex-col">
-            <div className="overflow-auto flex-1">
-               <table className="w-full text-left text-sm">
-                  <thead className="bg-gray-50 border-b border-gray-200 text-gray-500 font-bold uppercase text-[11px] tracking-wider sticky top-0 z-10">
-                     <tr>
-                        <th className="py-4 px-6">User Identity</th>
-                        <th className="py-4 px-6 text-right">Staff Code</th>
-                        <th className="py-4 px-6 text-right">Contact</th>
-                        <th className="py-4 px-6 text-center">Role</th>
-                        <th className="py-4 px-6 text-center">Permissions</th>
-                        <th className="py-4 px-6 text-center">2FA Security</th>
-                        <th className="py-4 px-6 text-center w-32">Actions</th>
-                     </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100">
-                     {filteredUsers.length === 0 ? (
-                        <tr>
-                           <td colSpan={7} className="py-20 text-center">
-                              <div className="flex flex-col items-center justify-center gap-4 opacity-50">
-                                 <div className="w-16 h-16 rounded-full bg-gold-50 border-2 border-gold-200 flex items-center justify-center">
-                                    <ShieldAlert size={32} className="text-gold-500"/>
-                                 </div>
-                                 <p className="font-serif text-lg text-gray-400">No authorized users found matching your search.</p>
-                              </div>
-                           </td>
-                        </tr>
-                     ) : (
-                        filteredUsers.map(user => (
-                           <tr key={user.id} className="hover:bg-gold-50/20 transition-colors group">
-                              <td className="py-4 px-6">
-                                 <div className="flex items-center gap-3">
-                                    <div className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center text-charcoal-600 font-bold border border-gray-200">
-                                       {user.username.charAt(0).toUpperCase()}
-                                    </div>
-                                    <div>
-                                       <p className="font-bold text-charcoal-900">{user.username}</p>
-                                       <p className="text-[10px] text-gray-400 font-mono">ID: {user.id}</p>
-                                    </div>
-                                 </div>
-                              </td>
-                              <td className="py-4 px-6 text-right font-mono font-bold text-gray-600">{user.staffCode}</td>
-                              <td className="py-4 px-6 text-right font-mono text-gray-500 text-xs">{user.phone}</td>
-                              <td className="py-4 px-6 text-center">
-                                 <RoleBadge role={user.role} />
-                              </td>
-                              <td className="py-4 px-6">
-                                 <div className="flex items-center justify-center gap-2">
-                                    <PermissionIcon active={user.permissions.editBills} icon={<FileText size={14}/>} label="Edit Bills"/>
-                                    <PermissionIcon active={user.permissions.editStock} icon={<Package size={14}/>} label="Edit Stock"/>
-                                    <PermissionIcon active={user.permissions.authorizeNonGst} icon={<Shield size={14}/>} label="Auth Non-GST"/>
-                                 </div>
-                              </td>
-                              <td className="py-4 px-6 text-center">
-                                 {user.is2FAEnabled ? (
-                                    <div className="inline-flex items-center gap-1.5 px-2 py-1 bg-green-50 text-green-700 rounded-full border border-green-100 text-[10px] font-bold uppercase">
-                                       <CheckCircle2 size={12}/> Enabled
-                                    </div>
-                                 ) : (
-                                    <div className="inline-flex items-center gap-1.5 px-2 py-1 bg-gray-50 text-gray-400 rounded-full border border-gray-200 text-[10px] font-bold uppercase">
-                                       <XCircle size={12}/> Disabled
-                                    </div>
-                                 )}
-                              </td>
-                              <td className="py-4 px-6 text-center">
-                                 <div className="flex items-center justify-center gap-4 opacity-0 group-hover:opacity-100 transition-opacity">
-                                    <button 
-                                       onClick={() => handleEdit(user)}
-                                       className="text-gold-600 hover:text-gold-700 font-bold text-xs flex items-center gap-1"
-                                    >
-                                       Edit
-                                    </button>
-                                    <button 
-                                       onClick={() => handleDelete(user.id)}
-                                       className="text-red-400 hover:text-red-600 font-bold text-xs flex items-center gap-1"
-                                    >
-                                       Delete
-                                    </button>
-                                 </div>
-                              </td>
-                           </tr>
-                        ))
-                     )}
-                  </tbody>
-               </table>
-            </div>
-            <div className="bg-gray-50 border-t border-gray-200 p-3 text-xs text-gray-400 flex justify-between px-6">
-               <span>Total Users: {users.length}</span>
-               <span>Admin Access Level: Root</span>
-            </div>
-         </div>
+      {/* 2. KPI SUMMARY CARDS */}
+      <div className="px-4 lg:px-8 pt-4 pb-2 grid grid-cols-2 lg:grid-cols-4 gap-3 lg:gap-5 shrink-0">
+        <Card className="!p-4 border-l-4 border-l-gold-500 flex items-center justify-between shadow-sm bg-white">
+          <div>
+            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Total Accounts</p>
+            <h3 className="text-2xl font-bold text-charcoal-900 mt-0.5">{stats.total}</h3>
+          </div>
+          <div className="w-10 h-10 bg-gold-100 rounded-full flex items-center justify-center text-gold-600">
+            <UserCog size={20} />
+          </div>
+        </Card>
+
+        <Card className="!p-4 border-l-4 border-l-royal-800 flex items-center justify-between shadow-sm bg-white">
+          <div>
+            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Administrators</p>
+            <h3 className="text-2xl font-bold text-royal-800 mt-0.5">{stats.admins}</h3>
+          </div>
+          <div className="w-10 h-10 bg-royal-50 rounded-full flex items-center justify-center text-royal-800">
+            <ShieldCheck size={20} />
+          </div>
+        </Card>
+
+        <Card className="!p-4 border-l-4 border-l-blue-600 flex items-center justify-between shadow-sm bg-white">
+          <div>
+            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Billing Staff</p>
+            <h3 className="text-2xl font-bold text-blue-700 mt-0.5">{stats.staff}</h3>
+          </div>
+          <div className="w-10 h-10 bg-blue-50 rounded-full flex items-center justify-center text-blue-600">
+            <UserCheck size={20} />
+          </div>
+        </Card>
+
+        <Card className="!p-4 border-l-4 border-l-emerald-600 flex items-center justify-between shadow-sm bg-white">
+          <div>
+            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">2FA Protected</p>
+            <h3 className="text-2xl font-bold text-emerald-700 mt-0.5">{stats.twoFa}</h3>
+          </div>
+          <div className="w-10 h-10 bg-emerald-50 rounded-full flex items-center justify-center text-emerald-600">
+            <KeyRound size={20} />
+          </div>
+        </Card>
       </div>
 
-      {/* 3. ADD/EDIT USER MODAL */}
+      {/* 3. SEARCH BAR */}
+      <div className="px-4 lg:px-8 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shrink-0">
+        <div className="relative w-full sm:w-80">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
+          <input
+            type="text"
+            placeholder="Search username, staff code, role..."
+            value={searchTerm}
+            onChange={e => setSearchTerm(e.target.value)}
+            className="w-full pl-9 pr-4 py-2 bg-white border border-gray-300 rounded-lg text-sm focus:outline-none focus:border-gold-500 focus:ring-1 focus:ring-gold-500 shadow-sm"
+          />
+        </div>
+        <Button variant="outline" size="sm" onClick={fetchUsers} className="bg-white self-start sm:self-auto">
+          <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Refresh Accounts
+        </Button>
+      </div>
+
+      {/* 4. USERS TABLE & MOBILE CARDS */}
+      <div className="flex-1 px-4 lg:px-8 pb-24 lg:pb-6 lg:overflow-hidden flex flex-col">
+        <div className="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden flex flex-col min-h-[360px] lg:min-h-0 lg:h-full">
+          {/* Mobile Staff Cards (< md) */}
+          <div className="md:hidden divide-y divide-gray-100 overflow-y-auto flex-1">
+            {loading ? (
+              <div className="py-12 text-center text-gray-400">
+                <RefreshCw className="animate-spin mx-auto mb-2" size={22} />
+                <span className="text-xs font-bold uppercase">Loading Accounts...</span>
+              </div>
+            ) : (
+              filteredUsers.map(user => (
+                <div key={user.id} className="p-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <div className={`w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs uppercase ${user.role === 'admin' ? 'bg-royal-900 text-gold-500' : 'bg-gold-100 text-royal-900'}`}>
+                        {(user.username || 'U').slice(0, 2)}
+                      </div>
+                      <div>
+                        <p className="font-bold text-sm text-charcoal-900">{user.username}</p>
+                        <p className="text-[11px] font-mono text-gray-500">{user.staff_code || user.id} • {parseAllowedModules(user.allowed_modules, user.role, user.username).length} Modules</p>
+                      </div>
+                    </div>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${user.role === 'admin' ? 'bg-royal-900 text-gold-500' : 'bg-blue-50 text-blue-700'}`}>
+                      {user.role}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between pt-2 border-t border-gray-100">
+                    <button onClick={() => handleToggle2FA(user)} className="text-[11px] font-bold text-emerald-700">
+                      2FA: {user.is_2fa_enabled ? 'ON' : 'OFF'}
+                    </button>
+                    <div className="flex items-center gap-2">
+                      <button onClick={() => handleOpenEdit(user)} className="px-2.5 py-1 bg-blue-50 text-blue-600 rounded text-xs font-bold">
+                        Edit Access
+                      </button>
+                      <button
+                        onClick={() => handleDelete(user)}
+                        disabled={user.id === 'admin-001' || user.username === 'mayakka'}
+                        className="p-1.5 bg-rose-50 text-rose-500 rounded disabled:opacity-30"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          {/* Desktop Table (md+) */}
+          <div className="hidden md:block overflow-auto flex-1">
+            <table className="w-full min-w-[820px] text-left text-sm">
+              <thead className="bg-gray-50 border-b border-gray-200 text-charcoal-700 font-bold uppercase text-[11px] tracking-wider sticky top-0 z-10">
+                <tr>
+                  <th className="py-3.5 px-5">User / Staff Code</th>
+                  <th className="py-3.5 px-5">Role</th>
+                  <th className="py-3.5 px-5">Contact Phone</th>
+                  <th className="py-3.5 px-5">Permissions</th>
+                  <th className="py-3.5 px-5 text-center">2FA Status</th>
+                  <th className="py-3.5 px-5 text-center">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {loading ? (
+                  <tr>
+                    <td colSpan={6} className="py-16 text-center text-gray-400">
+                      <RefreshCw className="animate-spin mx-auto mb-2" size={24} />
+                      <span className="text-xs font-bold uppercase tracking-widest">Loading User Accounts...</span>
+                    </td>
+                  </tr>
+                ) : filteredUsers.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-16 text-center text-gray-400 italic">
+                      No user accounts found matching your search.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredUsers.map(user => (
+                    <tr key={user.id} className="hover:bg-gold-50/15 transition-colors">
+                      <td className="py-3.5 px-5">
+                        <div className="flex items-center gap-3">
+                          <div
+                            className={`w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs uppercase shrink-0 ${
+                              user.role === 'admin'
+                                ? 'bg-royal-900 text-gold-500'
+                                : 'bg-gold-100 text-royal-900'
+                            }`}
+                          >
+                            {(user.username || 'U').slice(0, 2)}
+                          </div>
+                          <div>
+                            <p className="font-bold text-charcoal-900">{user.username}</p>
+                            <p className="text-[11px] font-mono text-gray-500">{user.staff_code || user.id}</p>
+                          </div>
+                        </div>
+                      </td>
+
+                      <td className="py-3.5 px-5">
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
+                            user.role === 'admin'
+                              ? 'bg-royal-900 text-gold-500 border-royal-800'
+                              : user.role === 'staff'
+                              ? 'bg-blue-50 text-blue-700 border-blue-200'
+                              : 'bg-gray-100 text-gray-600 border-gray-200'
+                          }`}
+                        >
+                          {user.role === 'admin' ? <ShieldCheck size={12} /> : <Shield size={12} />}
+                          {user.role}
+                        </span>
+                      </td>
+
+                      <td className="py-3.5 px-5 font-mono text-xs text-charcoal-700">
+                        {user.phone ? (
+                          <span className="inline-flex items-center gap-1.5">
+                            <Phone size={12} className="text-gold-600" />
+                            {user.phone}
+                          </span>
+                        ) : (
+                          <span className="text-gray-400">-</span>
+                        )}
+                      </td>
+
+                      <td className="py-3.5 px-5">
+                        <div className="flex flex-wrap gap-1.5">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold border bg-royal-50 text-royal-900 border-royal-200">
+                            {parseAllowedModules(user.allowed_modules, user.role, user.username).length} Modules
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                              user.can_edit_bills
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-gray-50 text-gray-400 border-gray-200 line-through'
+                            }`}
+                          >
+                            Edit Bills
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                              user.can_edit_stock
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-gray-50 text-gray-400 border-gray-200 line-through'
+                            }`}
+                          >
+                            Edit Stock
+                          </span>
+                        </div>
+                      </td>
+
+                      <td className="py-3.5 px-5 text-center">
+                        <button
+                          type="button"
+                          onClick={() => handleToggle2FA(user)}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-bold uppercase cursor-pointer border transition-colors ${
+                            user.is_2fa_enabled
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                              : 'bg-gray-50 text-gray-500 border-gray-200 hover:bg-gray-100'
+                          }`}
+                        >
+                          {user.is_2fa_enabled ? (
+                            <>
+                              <CheckCircle2 size={12} /> Enabled
+                            </>
+                          ) : (
+                            <>
+                              <ShieldAlert size={12} /> Off
+                            </>
+                          )}
+                        </button>
+                      </td>
+
+                      <td className="py-3.5 px-5 text-center">
+                        <div className="flex items-center justify-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEdit(user)}
+                            className="p-1.5 hover:bg-blue-50 text-blue-600 rounded transition-colors cursor-pointer"
+                            title="Edit Account"
+                          >
+                            <Edit2 size={16} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(user)}
+                            disabled={user.id === 'admin-001' || user.username === 'mayakka'}
+                            className="p-1.5 hover:bg-rose-50 text-rose-500 rounded transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                            title="Delete Account"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      {/* 5. ADD / EDIT USER MODAL */}
       {isModalOpen && (
-         <div className="fixed inset-0 z-50 bg-charcoal-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white w-full max-w-3xl rounded-lg shadow-2xl flex flex-col animate-in zoom-in-95 duration-200 overflow-hidden">
-               
-               {/* Modal Header */}
-               <div className="bg-charcoal-900 text-white px-8 py-5 flex justify-between items-center">
-                  <div className="flex items-center gap-3">
-                     <div className="p-2 bg-gold-500 rounded text-charcoal-900">
-                        <UserCog size={20}/>
-                     </div>
-                     <div>
-                        <h3 className="font-serif text-lg font-bold tracking-wide">
-                           {editingUser ? 'Edit User Credentials' : 'Add New User'}
-                        </h3>
-                        <p className="text-xs text-gray-400">Configure access rights and identity</p>
-                     </div>
-                  </div>
-                  <button onClick={() => setIsModalOpen(false)} className="text-gray-500 hover:text-white transition-colors">
-                     <XCircle size={24}/>
-                  </button>
-               </div>
-
-               {/* Modal Body */}
-               <div className="p-8 bg-gray-50/50 flex-1 overflow-auto">
-                  <div className="grid grid-cols-2 gap-8">
-                     
-                     {/* COL 1: IDENTITY */}
-                     <div className="space-y-6">
-                        <div className="flex items-center gap-2 mb-2 text-gold-600 border-b border-gray-200 pb-2">
-                           <User size={16}/>
-                           <span className="text-xs font-bold uppercase tracking-widest">Identity</span>
-                        </div>
-                        
-                        <div className="space-y-4">
-                           <Input 
-                              label="Username / Email" 
-                              placeholder="user@maison.com" 
-                              icon={<Mail size={14}/>}
-                              value={formData.username}
-                              onChange={e => setFormData({...formData, username: e.target.value})}
-                           />
-                           <Input 
-                              label="Password" 
-                              type="password" 
-                              placeholder="••••••••" 
-                              icon={<Lock size={14}/>}
-                              value={formData.password}
-                              onChange={e => setFormData({...formData, password: e.target.value})}
-                           />
-                           <div className="grid grid-cols-2 gap-4">
-                              <Input 
-                                 label="Staff Code" 
-                                 placeholder="STF-000" 
-                                 isMonospaced
-                                 value={formData.staffCode}
-                                 onChange={e => setFormData({...formData, staffCode: e.target.value})}
-                              />
-                              <Input 
-                                 label="Phone" 
-                                 placeholder="Mobile" 
-                                 icon={<Smartphone size={14}/>}
-                                 value={formData.phone}
-                                 onChange={e => setFormData({...formData, phone: e.target.value})}
-                              />
-                           </div>
-                           <Select 
-                              label="System Role"
-                              value={formData.role}
-                              onChange={e => setFormData({...formData, role: e.target.value as UserRole})}
-                              options={[
-                                 {value: 'Admin', label: 'Admin (Full Access)'},
-                                 {value: 'Staff', label: 'Staff (Restricted)'},
-                                 {value: 'Read-Only', label: 'Auditor (Read Only)'},
-                              ]}
-                           />
-                        </div>
-                     </div>
-
-                     {/* COL 2: SECURITY & PERMISSIONS */}
-                     <div className="space-y-6">
-                        <div className="flex items-center gap-2 mb-2 text-gold-600 border-b border-gray-200 pb-2">
-                           <Shield size={16}/>
-                           <span className="text-xs font-bold uppercase tracking-widest">Security & Access</span>
-                        </div>
-
-                        <div className="bg-white p-4 rounded border border-gray-200 shadow-sm space-y-4">
-                           <label className="flex items-center justify-between cursor-pointer group">
-                              <div className="flex items-center gap-3">
-                                 <div className={`w-8 h-8 rounded-full flex items-center justify-center ${formData.editBills ? 'bg-green-50 text-green-600' : 'bg-gray-100 text-gray-400'}`}>
-                                    <FileText size={16}/>
-                                 </div>
-                                 <div>
-                                    <p className="text-sm font-bold text-charcoal-900 group-hover:text-gold-600 transition-colors">Edit Bills</p>
-                                    <p className="text-[10px] text-gray-400">Allow modification of finalized invoices</p>
-                                 </div>
-                              </div>
-                              <input 
-                                 type="checkbox" 
-                                 className="accent-gold-500 w-4 h-4"
-                                 checked={formData.editBills}
-                                 onChange={e => setFormData({...formData, editBills: e.target.checked})}
-                              />
-                           </label>
-                           
-                           <label className="flex items-center justify-between cursor-pointer group">
-                              <div className="flex items-center gap-3">
-                                 <div className={`w-8 h-8 rounded-full flex items-center justify-center ${formData.editStock ? 'bg-green-50 text-green-600' : 'bg-gray-100 text-gray-400'}`}>
-                                    <Package size={16}/>
-                                 </div>
-                                 <div>
-                                    <p className="text-sm font-bold text-charcoal-900 group-hover:text-gold-600 transition-colors">Edit Stock</p>
-                                    <p className="text-[10px] text-gray-400">Add, remove or update inventory items</p>
-                                 </div>
-                              </div>
-                              <input 
-                                 type="checkbox" 
-                                 className="accent-gold-500 w-4 h-4"
-                                 checked={formData.editStock}
-                                 onChange={e => setFormData({...formData, editStock: e.target.checked})}
-                              />
-                           </label>
-
-                           <label className="flex items-center justify-between cursor-pointer group">
-                              <div className="flex items-center gap-3">
-                                 <div className={`w-8 h-8 rounded-full flex items-center justify-center ${formData.authorizeNonGst ? 'bg-red-50 text-red-500' : 'bg-gray-100 text-gray-400'}`}>
-                                    <ShieldAlert size={16}/>
-                                 </div>
-                                 <div>
-                                    <p className="text-sm font-bold text-charcoal-900 group-hover:text-gold-600 transition-colors">Authorize Non-GST</p>
-                                    <p className="text-[10px] text-gray-400">Permit tax-exempt transactions</p>
-                                 </div>
-                              </div>
-                              <input 
-                                 type="checkbox" 
-                                 className="accent-gold-500 w-4 h-4"
-                                 checked={formData.authorizeNonGst}
-                                 onChange={e => setFormData({...formData, authorizeNonGst: e.target.checked})}
-                              />
-                           </label>
-                           
-                           <div className="border-t border-gray-100 pt-3 mt-2">
-                              <label className="flex items-center justify-between cursor-pointer group">
-                                 <div className="flex items-center gap-3">
-                                    <div className={`w-8 h-8 rounded-full flex items-center justify-center ${formData.is2FAEnabled ? 'bg-charcoal-900 text-gold-500' : 'bg-gray-100 text-gray-400'}`}>
-                                       <Fingerprint size={16}/>
-                                    </div>
-                                    <div>
-                                       <p className="text-sm font-bold text-charcoal-900 group-hover:text-gold-600 transition-colors">Two-Factor Auth</p>
-                                       <p className="text-[10px] text-gray-400">Require OTP for login</p>
-                                    </div>
-                                 </div>
-                                 <div className={`w-10 h-5 rounded-full relative transition-colors ${formData.is2FAEnabled ? 'bg-gold-500' : 'bg-gray-300'}`}>
-                                    <input 
-                                       type="checkbox" 
-                                       className="opacity-0 absolute inset-0 w-full h-full cursor-pointer"
-                                       checked={formData.is2FAEnabled}
-                                       onChange={e => setFormData({...formData, is2FAEnabled: e.target.checked})}
-                                    />
-                                    <div className={`w-3 h-3 bg-white rounded-full absolute top-1 transition-all ${formData.is2FAEnabled ? 'left-6' : 'left-1'}`}/>
-                                 </div>
-                              </label>
-                           </div>
-                        </div>
-                     </div>
-
-                  </div>
-               </div>
-
-               {/* Modal Footer */}
-               <div className="p-6 bg-gray-50 border-t border-gray-200 flex justify-end gap-3">
-                  <Button variant="ghost" onClick={() => setIsModalOpen(false)}>Cancel</Button>
-                  <Button onClick={handleSave} className="bg-charcoal-900 text-white hover:bg-black px-8">
-                     {editingUser ? 'Save Changes' : 'Create User'}
-                  </Button>
-               </div>
+        <div className="fixed inset-0 z-50 bg-charcoal-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white w-full max-w-lg rounded-xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden animate-in zoom-in-95 duration-200">
+            <div className="bg-royal-900 text-white px-6 py-4 flex justify-between items-center shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-full bg-gold-500 text-charcoal-900 flex items-center justify-center font-bold">
+                  {editingUser ? <Edit2 size={16} /> : <Plus size={18} />}
+                </div>
+                <h3 className="font-bold text-base uppercase tracking-wide">
+                  {editingUser ? `Edit Account: ${editingUser.username}` : 'Create Staff / Admin Account'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(false)}
+                className="text-gray-300 hover:text-white transition-colors cursor-pointer"
+              >
+                <X size={22} />
+              </button>
             </div>
-         </div>
+
+            <div className="p-5 sm:p-6 space-y-4 overflow-y-auto bg-gray-50/50">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Input
+                  label="Username *"
+                  placeholder="e.g. cashier1"
+                  value={formData.username}
+                  onChange={e => setFormData({ ...formData, username: e.target.value })}
+                />
+                <Input
+                  label="Password *"
+                  type="text"
+                  placeholder="Enter password"
+                  value={formData.password_hash}
+                  onChange={e => setFormData({ ...formData, password_hash: e.target.value })}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <Select
+                  label="Role"
+                  value={formData.role}
+                  onChange={e => handleRoleChange(e.target.value as 'admin' | 'staff' | 'read-only')}
+                  options={[
+                    { value: 'admin', label: 'Admin (Full Access)' },
+                    { value: 'staff', label: 'Staff (Sales Bill)' },
+                    { value: 'read-only', label: 'Read-Only' }
+                  ]}
+                />
+                <Input
+                  label="Staff Code"
+                  placeholder="STF02"
+                  isMonospaced
+                  value={formData.staff_code}
+                  onChange={e => setFormData({ ...formData, staff_code: e.target.value })}
+                />
+                <Input
+                  label="Phone"
+                  placeholder="99009 54791"
+                  isMonospaced
+                  value={formData.phone}
+                  onChange={e => setFormData({ ...formData, phone: e.target.value })}
+                />
+              </div>
+
+              <div className="bg-white p-4 rounded-lg border border-gray-200 space-y-3">
+                <p className="text-xs font-bold uppercase tracking-wider text-royal-800 border-b border-gray-100 pb-2">
+                  Allowed Software Modules (Admin Restrictions)
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {ALL_ERP_MODULES.map(mod => {
+                    const checked = formData.role === 'admin' || formData.allowed_modules.includes(mod.id);
+                    const disabled = formData.role === 'admin' || mod.id === 'users';
+                    return (
+                      <label
+                        key={mod.id}
+                        className={`flex items-center gap-2 p-2 rounded-lg border text-xs font-bold cursor-pointer transition-colors ${
+                          checked ? 'bg-gold-50/80 border-gold-500/40 text-charcoal-900' : 'bg-gray-50 border-gray-200 text-gray-500'
+                        } ${disabled ? 'opacity-60 cursor-not-allowed' : ''}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={disabled}
+                          onChange={() => toggleModulePermission(mod.id)}
+                          className="w-3.5 h-3.5 accent-royal-900"
+                        />
+                        <span className="truncate">{mod.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="bg-white p-4 rounded-lg border border-gray-200 space-y-3">
+                <p className="text-xs font-bold uppercase tracking-wider text-royal-800 border-b border-gray-100 pb-2">
+                  Action Permissions &amp; Security
+                </p>
+
+                {formData.role === 'read-only' && (
+                  <p className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5">
+                    Read-Only accounts can only view &amp; print records inside their allowed modules. All create/edit/delete/export actions are automatically disabled.
+                  </p>
+                )}
+
+                <label className={`flex items-center justify-between text-xs font-bold text-charcoal-800 ${formData.role !== 'staff' ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}>
+                  <span>Allow Editing &amp; Deleting Sales Bills / Bookings</span>
+                  <input
+                    type="checkbox"
+                    disabled={formData.role !== 'staff'}
+                    checked={formData.role === 'admin' ? true : formData.role === 'read-only' ? false : formData.can_edit_bills}
+                    onChange={e => setFormData({ ...formData, can_edit_bills: e.target.checked })}
+                    className="w-4 h-4 accent-royal-900"
+                  />
+                </label>
+
+                <label className={`flex items-center justify-between text-xs font-bold text-charcoal-800 ${formData.role !== 'staff' ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}>
+                  <span>Allow Adding, Tagging &amp; Editing Inventory Stock</span>
+                  <input
+                    type="checkbox"
+                    disabled={formData.role !== 'staff'}
+                    checked={formData.role === 'admin' ? true : formData.role === 'read-only' ? false : formData.can_edit_stock}
+                    onChange={e => setFormData({ ...formData, can_edit_stock: e.target.checked })}
+                    className="w-4 h-4 accent-royal-900"
+                  />
+                </label>
+
+                <label className={`flex items-center justify-between text-xs font-bold text-charcoal-800 ${formData.role !== 'staff' ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}>
+                  <span>Allow Non-GST (0% Estimate) Billing</span>
+                  <input
+                    type="checkbox"
+                    disabled={formData.role !== 'staff'}
+                    checked={formData.role === 'admin' ? true : formData.role === 'read-only' ? false : formData.can_authorize_nongst}
+                    onChange={e => setFormData({ ...formData, can_authorize_nongst: e.target.checked })}
+                    className="w-4 h-4 accent-royal-900"
+                  />
+                </label>
+
+                <label className={`flex items-center justify-between text-xs font-bold text-charcoal-800 ${formData.role !== 'staff' ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}>
+                  <span>Allow Exporting Reports to Excel</span>
+                  <input
+                    type="checkbox"
+                    disabled={formData.role !== 'staff'}
+                    checked={formData.role === 'admin' ? true : formData.role === 'read-only' ? false : formData.can_export_data}
+                    onChange={e => setFormData({ ...formData, can_export_data: e.target.checked })}
+                    className="w-4 h-4 accent-royal-900"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between text-xs font-bold text-charcoal-800 cursor-pointer pt-1 border-t border-gray-100">
+                  <span>Two-Factor Authentication (2FA) Flag</span>
+                  <input
+                    type="checkbox"
+                    checked={formData.is_2fa_enabled}
+                    onChange={e => setFormData({ ...formData, is_2fa_enabled: e.target.checked })}
+                    className="w-4 h-4 accent-emerald-600"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="p-4 sm:p-5 bg-gray-50 border-t border-gray-200 flex justify-end gap-3 shrink-0">
+              <Button variant="outline" onClick={() => setIsModalOpen(false)}>
+                Cancel
+              </Button>
+              <Button onClick={handleSave} disabled={saving} className="btn-gold-gradient px-6 shadow-md">
+                <Save size={16} /> {saving ? 'Saving...' : editingUser ? 'Update Account' : 'Create Account'}
+              </Button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
